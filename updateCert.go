@@ -8,22 +8,24 @@ import (
 	"whoyang.cn/update_cert/client/safeline"
 )
 
-var aliyunVersion = "v0.1"
+var aliyunVersion = "v0.2"
 var safelineVersion = "v0.2"
 
 func main() {
-
-	//加载.env文件
-	err := godotenv.Load(".env")
-	if err != nil {
-		fmt.Println("加载.env文件异常：", err)
-		return
-	}
 
 	args := os.Args[1:]
 	var updateType = ""
 	if len(args) != 0 {
 		updateType = args[0]
+	}
+
+	useOSS := updateType == "all" || updateType == "aliyun" || updateType == "aliyun-check"
+	if err := godotenv.Load(".env"); err != nil {
+		fmt.Println("加载.env文件异常：", err)
+		if useOSS {
+			os.Exit(1)
+		}
+		return
 	}
 
 	if updateType == "help" {
@@ -34,26 +36,41 @@ func main() {
 		fmt.Println("")
 		fmt.Println("all：更新同步阿里云OSS证书和长亭雷池证书")
 		fmt.Println("aliyun：更新同步阿里云 OSS 证书")
+		fmt.Println("aliyun-check [证书ID]：只读查询 OSS 当前证书，可指定完整证书 ID 进行核对")
 		fmt.Println("safeline：更新长亭雷池证书")
 		fmt.Println("不填写默认执行长亭雷池更新的更新操作")
 		return
 	} else {
-		if updateType == "all" || updateType == "aliyun" {
-			aliyun.Run(aliyun.AccessConfig{
+		var ossErr error
+		if useOSS {
+			access := aliyun.AccessConfig{
 				KeyId:  os.Getenv("ALIYUN_ACCESS_KEY_ID"),
 				Secret: os.Getenv("ALIYUN_ACCESS_SECRET"),
-			}, aliyun.OssConfig{
+			}
+			config := aliyun.OssConfig{
 				Endpoint:   os.Getenv("ALIYUN_OSS_Endpoint"),
 				BucketName: os.Getenv("ALIYUN_OSS_BUCKET_NAME"),
 				Domain:     os.Getenv("ALIYUN_OSS_DOMAIN"),
-			}, aliyun.CertConfig{
+			}
+			if updateType == "aliyun-check" {
+				var expected string
+				if len(args) > 1 {
+					expected = args[1]
+				}
+				if err := aliyun.CheckBinding(access, config, expected); err != nil {
+					fmt.Fprintln(os.Stderr, "阿里云 OSS 证书核对失败：", err)
+					os.Exit(1)
+				}
+				return
+			}
+			ossErr = aliyun.Run(access, config, aliyun.CertConfig{
 				CrtPath: os.Getenv("CERT_CRT_PATH"),
 				KeyPath: os.Getenv("CERT_KEY_PATH"),
 			}, aliyunVersion)
 
-			fmt.Println("")
-			fmt.Println("阿里云 OSS 证书更新操作完成")
-			fmt.Println("")
+			if ossErr != nil {
+				fmt.Fprintln(os.Stderr, "阿里云 OSS 证书同步失败：", ossErr)
+			}
 		}
 
 		if updateType == "" || updateType == "all" || updateType == "safeline" {
@@ -68,6 +85,9 @@ func main() {
 			fmt.Println("")
 		}
 
+		if ossErr != nil {
+			os.Exit(1)
+		}
 	}
 
 }
