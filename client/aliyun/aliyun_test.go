@@ -125,8 +125,19 @@ func TestSyncCertificate(t *testing.T) {
 			checks := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.Header.Get("X-Acs-Action") {
+				case "ListUserCertificateOrder":
+					calls = append(calls, "orders")
+					fmt.Fprint(w, `{"TotalCount":0,"CurrentPage":1,"CertificateOrderList":[]}`)
 				case "UploadUserCertificate":
 					calls = append(calls, "upload")
+					name := r.FormValue("Name")
+					upload := &cas20200407.ListUserCertificateOrderResponseBodyCertificateOrderList{
+						Name: tea.String(name), Upload: tea.Bool(true), CertificateId: tea.Int64(456),
+					}
+					if len(name) > 63 || !managedUpload(OssConfig{BucketName: "test-bucket", Domain: domain}, upload) ||
+						managedUpload(OssConfig{BucketName: "other-bucket", Domain: domain}, upload) {
+						t.Errorf("上传证书的归属标记错误 %q", name)
+					}
 					if r.FormValue("Cert") != chain || r.FormValue("Key") != "test\nkey\n" {
 						t.Error("上传时需保留 PEM 换行")
 					}
@@ -221,8 +232,12 @@ func TestSyncCertificate(t *testing.T) {
 			if (err == nil) != (tc.wantError == "") || (err != nil && !strings.Contains(err.Error(), tc.wantError)) {
 				t.Errorf("期望错误 %q，实际 %v", tc.wantError, err)
 			}
-			if got := strings.Join(calls, " "); got != tc.wantCalls {
-				t.Errorf("调用顺序 %q，期望 %q", got, tc.wantCalls)
+			want := tc.wantCalls
+			if tc.wantError == "" {
+				want += " orders orders"
+			}
+			if got := strings.Join(calls, " "); got != want {
+				t.Errorf("调用顺序 %q，期望 %q", got, want)
 			}
 		})
 	}

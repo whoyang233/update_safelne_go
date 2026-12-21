@@ -80,16 +80,24 @@ func Run(access AccessConfig, config OssConfig, cert CertConfig, version string)
 		return fmt.Errorf("域名对应的SSL证书私钥地址不能为空")
 	}
 
-	casClient, err := cas20200407.NewClient(&openapi.Config{
+	casClient, err := newCASClient(access)
+	if err != nil {
+		return err
+	}
+	return syncCertificate(ossClient, casClient, config, cert,
+		2*time.Second, 4*time.Second, 8*time.Second, 16*time.Second, 30*time.Second)
+}
+
+func newCASClient(access AccessConfig) (*cas20200407.Client, error) {
+	client, err := cas20200407.NewClient(&openapi.Config{
 		AccessKeyId:     tea.String(access.KeyId),
 		AccessKeySecret: tea.String(access.Secret),
 		Endpoint:        tea.String("cas.aliyuncs.com"),
 	})
 	if err != nil {
-		return fmt.Errorf("创建 CAS 客户端失败: %w", err)
+		return nil, fmt.Errorf("创建 CAS 客户端失败: %w", err)
 	}
-	return syncCertificate(ossClient, casClient, config, cert,
-		2*time.Second, 4*time.Second, 8*time.Second, 16*time.Second, 30*time.Second)
+	return client, nil
 }
 
 func bucketCertificate(client *oss.Client, config OssConfig) (oss.Certificate, error) {
@@ -136,7 +144,7 @@ func syncCertificate(ossClient *oss.Client, casClient *cas20200407.Client, confi
 				return fmt.Errorf("%s 当前证书 %s 未启用，状态 %q，本地证书没有更新", config.Domain, current.CertId, current.Status)
 			}
 			fmt.Printf("%s 本地证书生效时间 %s 不晚于 OSS 证书 %s，跳过更新\n", config.Domain, local.NotBefore, start)
-			return nil
+			return cleanupCertificates(ossClient, casClient, config, current.CertId, false)
 		}
 	}
 	now := time.Now()
@@ -147,7 +155,7 @@ func syncCertificate(ossClient *oss.Client, casClient *cas20200407.Client, confi
 		return fmt.Errorf("%s 本地证书已过期，到期时间 %s", config.Domain, local.NotAfter)
 	}
 
-	identifier, err := uploadCert(casClient, config.Domain, crt, cert.KeyPath)
+	identifier, err := uploadCert(casClient, config, crt, cert.KeyPath)
 	if err != nil {
 		return err
 	}
@@ -175,7 +183,10 @@ func syncCertificate(ossClient *oss.Client, casClient *cas20200407.Client, confi
 		return fmt.Errorf("Bucket %s 域名 %s 绑定证书 %s 失败: %w", config.BucketName, config.Domain, identifier, err)
 	}
 	fmt.Printf("OSS 已接收 %s 证书 %s 的绑定请求，RequestId=%s\n", config.Domain, identifier, headers.Get(oss.HTTPHeaderOssRequestID))
-	return verifyBinding(ossClient, config, identifier, retryDelays...)
+	if err := verifyBinding(ossClient, config, identifier, retryDelays...); err != nil {
+		return err
+	}
+	return cleanupCertificates(ossClient, casClient, config, identifier, false)
 }
 
 func verifyBinding(client *oss.Client, config OssConfig, expected string, retryDelays ...time.Duration) error {
@@ -206,15 +217,14 @@ func verifyBinding(client *oss.Client, config OssConfig, expected string, retryD
 	}
 }
 
-func uploadCert(client *cas20200407.Client, domain string, crt []byte, keyPath string) (string, error) {
+func uploadCert(client *cas20200407.Client, config OssConfig, crt []byte, keyPath string) (string, error) {
 	key, err := os.ReadFile(keyPath)
 	if err != nil {
 		return "", fmt.Errorf("读取私钥失败: %w", err)
 	}
 
-	// CAS 名称上限 63 个字符，给下划线和时间戳留出 15 个字符。
 	upload, err := client.UploadUserCertificate(&cas20200407.UploadUserCertificateRequest{
-		Name: tea.String(fmt.Sprintf("%.48s_%s", domain, time.Now().Format("20060102150405"))),
+		Name: tea.String(uploadPrefix(config) + time.Now().Format("20060102150405")),
 		Cert: tea.String(string(crt)),
 		Key:  tea.String(string(key)),
 	})
@@ -226,7 +236,7 @@ func uploadCert(client *cas20200407.Client, domain string, crt []byte, keyPath s
 		return "", fmt.Errorf("上传 CAS 证书失败 (%T)", err)
 	}
 	if tea.Int64Value(upload.Body.CertId) <= 0 {
-		return "", fmt.Errorf("CAS 上传未返回有效的 CertId，停止绑定 %s", domain)
+		return "", fmt.Errorf("CAS 上传未返回有效的 CertId，停止绑定 %s", config.Domain)
 	}
 	detail, err := client.GetUserCertificateDetail(&cas20200407.GetUserCertificateDetailRequest{
 		CertId:     upload.Body.CertId,
@@ -236,11 +246,11 @@ func uploadCert(client *cas20200407.Client, domain string, crt []byte, keyPath s
 		return "", fmt.Errorf("获取 CAS 证书详情失败: %w", err)
 	}
 	if tea.BoolValue(detail.Body.Expired) {
-		return "", fmt.Errorf("%s 上传的证书已过期", domain)
+		return "", fmt.Errorf("%s 上传的证书已过期", config.Domain)
 	}
 	identifier := tea.StringValue(detail.Body.CertIdentifier)
 	if identifier == "" {
-		return "", fmt.Errorf("CAS 未返回证书标识 CertIdentifier，停止绑定 %s", domain)
+		return "", fmt.Errorf("CAS 未返回证书标识 CertIdentifier，停止绑定 %s", config.Domain)
 	}
 	return identifier, nil
 }
