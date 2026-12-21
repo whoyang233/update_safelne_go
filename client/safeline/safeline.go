@@ -75,13 +75,13 @@ func getRequest(path string, method string, body any) (request http.Request, url
 // debug 日志
 func debugLog(v ...any) {
 	if debugSwitch {
-		log.Println(v)
+		log.Println(v...)
 	}
 }
 
 // 异常日志
 func errorLog(v ...any) {
-	log.Fatal(v)
+	log.Fatal(v...)
 }
 
 // get 请求方法
