@@ -8,8 +8,7 @@ import (
 	"whoyang.cn/update_cert/client/safeline"
 )
 
-var aliyunVersion = "v0.3"
-var safelineVersion = "v0.2"
+const version = "v0.4"
 
 func main() {
 
@@ -19,18 +18,14 @@ func main() {
 		updateType = args[0]
 	}
 
-	useOSS := updateType == "all" || updateType == "aliyun" || updateType == "aliyun-check" || updateType == "aliyun-cleanup-preview"
-	if err := godotenv.Load(".env"); err != nil {
-		fmt.Println("加载.env文件异常：", err)
-		if useOSS {
-			os.Exit(1)
-		}
+	if updateType == "--version" {
+		fmt.Println(version)
 		return
 	}
 
 	if updateType == "help" {
 		fmt.Println("====================================")
-		fmt.Println("\t\t证书同步工具\t\t")
+		fmt.Println("证书同步工具", version)
 		fmt.Println("====================================")
 		fmt.Println("")
 		fmt.Println("")
@@ -39,9 +34,18 @@ func main() {
 		fmt.Println("aliyun-cleanup-preview：只读预览将清理的 CAS 证书")
 		fmt.Println("aliyun-check [证书ID]：只读查询 OSS 当前证书，可指定完整证书 ID 进行核对")
 		fmt.Println("safeline：更新长亭雷池证书")
-		fmt.Println("不填写默认执行长亭雷池更新的更新操作")
+		fmt.Println("--version：查看工具版本")
+		fmt.Println("不填写参数时默认更新长亭雷池证书")
 		return
 	} else {
+		useOSS := updateType == "all" || updateType == "aliyun" || updateType == "aliyun-check" || updateType == "aliyun-cleanup-preview"
+		if err := godotenv.Load(".env"); err != nil {
+			fmt.Println("加载.env文件异常：", err)
+			if useOSS {
+				os.Exit(1)
+			}
+			return
+		}
 		var ossErr error
 		if useOSS {
 			access := aliyun.AccessConfig{
@@ -74,7 +78,7 @@ func main() {
 			ossErr = aliyun.Run(access, config, aliyun.CertConfig{
 				CrtPath: os.Getenv("CERT_CRT_PATH"),
 				KeyPath: os.Getenv("CERT_KEY_PATH"),
-			}, aliyunVersion)
+			}, version)
 
 			if ossErr != nil {
 				fmt.Fprintln(os.Stderr, "阿里云 OSS 证书任务失败：", ossErr)
@@ -86,7 +90,7 @@ func main() {
 				Url:      os.Getenv("BASE_SERVER_URL"),
 				ApiToken: os.Getenv("API_TOKEN"),
 				CertId:   os.Getenv("CERT_ID"),
-			}, false, safelineVersion)
+			}, false, version)
 
 			fmt.Println("")
 			fmt.Println("长亭雷池证书更新操作完成")

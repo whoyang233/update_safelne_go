@@ -5,8 +5,19 @@
     2、更新阿里云 OSS 域名绑定证书
 
 
-## 支持服务器
-    目前只编译了 linux 的版本，其他版本可以下载编译
+## 下载与校验
+
+在 [v0.4 发布页](https://github.com/whoyang233/update_safelne_go/releases/tag/v0.4) 下载 `SHA256SUMS` 和对应的 Linux 程序。运行 `uname -m`，`x86_64` 选择 `update_safelne_linux_amd64_0.4`，`aarch64` 选择 `update_safelne_linux_arm64_0.4`。
+
+在空目录中校验下载的文件。以下以 AMD64 为例，ARM64 请替换文件名。
+
+```shell
+sha256sum --ignore-missing -c SHA256SUMS &&
+  install -m 755 update_safelne_linux_amd64_0.4 ./update_safelne &&
+  ./update_safelne --version
+```
+
+**升级提醒**　`aliyun` 和 `all` 默认自动清理 CAS 证书。首次升级建议先在原配置目录执行 `./update_safelne aliyun-cleanup-preview`，核对待删除的证书和新增权限。
 
 #### 在指定目录创建.env文件
 ```shell
@@ -54,7 +65,7 @@ CERT_KEY_PATH=/live/cert/private.pem
 
 #### 自动清理 CAS 证书
 
-从 v0.3 开始，`aliyun` 和 `all` 在确认新证书已启用后自动清理。当前绑定已启用、本地证书没有更新时也会清理。**清理会永久删除符合条件的 CAS 记录**，不会删除本地证书文件、解绑域名或吊销证书。上传、绑定或回查失败时不清理。
+从 v0.4 开始，`aliyun` 和 `all` 在确认新证书已启用后自动清理。当前绑定已启用、本地证书没有更新时也会清理。**清理会永久删除符合条件的 CAS 记录**，不会删除本地证书文件、解绑域名或吊销证书。上传、绑定或回查失败时不清理。
 
 可先在包含 `.env` 的目录预览。预览依据当前绑定执行相同的检查，不上传、不绑定、不删除。
 
@@ -81,10 +92,10 @@ CERT_KEY_PATH=/live/cert/private.pem
 
 #### 其他命令
 ```shell
-./update_safelne
+./update_safelne help
 
 ====================================
-                证书同步工具
+证书同步工具 v0.4
 ====================================
 
 all：同步 OSS 和长亭雷池证书，并自动清理 CAS 证书
@@ -92,6 +103,7 @@ aliyun：同步 OSS 证书并自动清理 CAS 证书
 aliyun-cleanup-preview：只读预览将清理的 CAS 证书
 aliyun-check [证书ID]：只读核对 OSS 域名绑定证书
 safeline：更新长亭雷池证书
-不填写默认执行长亭雷池更新的更新操作
+--version：查看工具版本
+不填写参数时默认更新长亭雷池证书
 
 ```
